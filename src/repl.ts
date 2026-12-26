@@ -1032,7 +1032,38 @@ async function saveSessionAndExit(): Promise<void> {
     try { await summarizeSessionForRecipes(); } catch  (e){ /* never block exit */  reportError("repl", e); }
   }
   saveSessionState();
-  process.exit(0);
+  drainAndExit();
+}
+
+/**
+ * Intervals that deliberately keep an interactive CLI alive (everything else is
+ * `.unref()`'d). Cleared on shutdown so the event loop can drain by itself.
+ */
+const keepAliveTimers: Array<ReturnType<typeof setInterval>> = [];
+
+/**
+ * End the CLI by draining the event loop instead of calling `process.exit()`.
+ *
+ * Why not `process.exit(0)`: the exit is requested from readline's `close`
+ * handler, where an async stdin read (an `FSReqCallback` for a file, a pipe read
+ * for `echo "" | orbloop`) can still be in flight. On Windows, exiting with that
+ * request outstanding makes libuv signal threadpool completion on a loop
+ * handle that is already closing and the process aborts with
+ * `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), src\win\async.c:76`
+ * (exit code 0xC0000409) — a crash tail after a *successful* save, and a
+ * different exit code on every run depending on timing.
+ *
+ * Clearing the ref'd timers and closing readline leaves nothing holding the
+ * loop open, so Node exits on its own with `process.exitCode` 0 and still runs
+ * the `process.on("exit")` hook (final metrics snapshot + `markExited`).
+ * Everything else that could keep it alive is already `unref()`'d (config
+ * watcher, responder, autonomy, metrics/prune ticks).
+ */
+function drainAndExit(): void {
+  for (const t of keepAliveTimers) { try { clearInterval(t); } catch  (e){ reportError("repl", e); } }
+  keepAliveTimers.length = 0;
+  try { (runtimeState.services._mainRl as any)?.close?.(); } catch  (e){ reportError("repl", e); }
+  process.exitCode = 0;
 }
 
 // ---- Slash Commands ----
@@ -1194,13 +1225,13 @@ export async function bootstrap(): Promise<EngineHandle> {
   runtimeState.services.transcript=new TranscriptWriter(sess.paths.transcriptPath);runtimeState.services.bus=new EventBus(runtimeState.sessionId);
   runtimeState.services.memoryStorage=new MemoryStorage(process.cwd(), runtimeState.sessionId);runtimeState.services.memoryExtractor=new MemoryExtractor(runtimeState.services.memoryStorage,runtimeState.sessionId);
   // Periodically consolidate similar working memories into long-term
-  setInterval(() => { try { runtimeState.services.memoryStorage.consolidate(); } catch  (e){ reportError("repl", e); } }, 600_000);
+  keepAliveTimers.push(setInterval(() => { try { runtimeState.services.memoryStorage.consolidate(); } catch  (e){ reportError("repl", e); } }, 600_000));
   // Inbox retention: read messages older than 7 days are pruned hourly; unread stay.
   setInterval(() => { try { runtimeState.services.inbox?.pruneRead(); } catch  (e){ reportError("repl", e); } }, 60 * 60 * 1000).unref?.();
   // Group budget ledger: drop records older than the rolling hour.
   setInterval(() => { try { if (runtimeState.services.myGroupContext) compactGroupLedger(runtimeState.services.myGroupContext.groupId); } catch  (e){ reportError("repl", e); } }, 60 * 60 * 1000).unref?.();
   // Heartbeat: keep the blackboard record fresh so other instances see us alive
-  setInterval(() => runtimeState.services.blackboard?.touch(), 30_000);
+  keepAliveTimers.push(setInterval(() => runtimeState.services.blackboard?.touch(), 30_000));
   // Metrics snapshot for the cross-instance /api/metrics view: periodic, turn-end
   // (finalizeQuery) and exit; stale/dead snapshots are pruned hourly.
   try { pruneStaleMetrics(dataPath("instances")); } catch  (e){ /* retention is best-effort */  reportError("repl", e); }
