@@ -12,7 +12,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +31,14 @@ const strip = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, "");
 /** 起一个真实 REPL（非 engine 模式），cwd 用临时工作区，数据落临时 home。 */
 function spawnRepl(cwd: string, dataHome: string): ChildProcess {
   mkdirSync(cwd, { recursive: true });
+  // 关掉退出时的会话总结：这条用例只验证 EOF 收尾路径，不需要额外的模型调用
+  // （哨兵 key 下必然失败），也让子进程不去执行 recipes/session-learn 的代码。
+  mkdirSync(join(cwd, ".orbloop"), { recursive: true });
+  writeFileSync(
+    join(cwd, ".orbloop", "config.yaml"),
+    "version: 1\nrecipes:\n  autoLearn: false\n  sessionAutoLearn: false\n",
+    "utf-8",
+  );
   return spawnTsx([join(REPO_ROOT, "src", "repl.ts")], {
     cwd,
     env: isolatedProcessEnv({
