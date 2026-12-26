@@ -4,23 +4,29 @@ A small first-party desktop client for supervising the existing agent engine. It
 
 ## Run
 
-```bash
-# 1. local web mode (opens the default browser; tokenized localhost URL)
-npm run desktop
-# or headless/printing the URL only:
-node desktop/server.mjs --workspace "D:/path/to/project"
+**前置条件**：Node.js **22+**。下面带 `npm run ...` 的命令**都是仓库内脚本**——`npm i -g orbloop` 安装的用户既没有这些 script，包里也不含 Electron 二进制。npm 安装用户可用的桌面入口是包内 web server：`node <包安装目录>/desktop/server.mjs --open`。
 
-# 2. native window + tray + OS notifications
+```bash
+# 0. 仓库内先安装依赖：npm install
+
+# 1. local web mode (opens the default browser; tokenized localhost URL) —— 仅仓库内
+npm run desktop
+# or headless/printing the URL only —— 仓库内与 npm 安装用户都可用
+node desktop/server.mjs --workspace "D:/path/to/project"
+node <包安装目录>/desktop/server.mjs --open --workspace "D:/path/to/project"
+
+# 2. native window + tray + OS notifications —— 仅仓库内可用（需 Electron devDependency）
 npm run desktop:electron -- --workspace "D:/path/to/project"
 
-# tests (real engine child with deterministic test providers)
+# tests (real engine child with deterministic test providers) —— 仅仓库内可用
 npm run test:desktop
 ```
 
 - `--workspace <dir>` (or `ORBLOOP_DESKTOP_WORKSPACE`) selects the workspace and defaults to the current directory. It is validated at startup with the same shared rules as the engine's `workspace_check` / `switchWorkspace`: it must be an existing directory, not a filesystem root, not the home directory itself, and not a system directory (including `C:\Windows`). An empty `--workspace` is rejected (no silent fallback). The engine child is spawned with **cwd = that directory**; in desktop mode (`ORBLOOP_DESKTOP_WORKSPACE_CWD=1`, set by the bridge) that cwd wins over `security.workspaceRoot` from user/project config, so `status.workspace.root`, relative paths, bash cwd, write gates and session `meta.json.workDir` all agree. **Config/API keys**: the child cwd is the workspace, so `.env` and project `.orbloop/config.yaml` are read from the selected workspace (or supplied through the launcher environment); a repo-root `.env` is NOT loaded automatically when `--workspace` points elsewhere. The user-level `~/.orbloop/config.yaml` still applies, except its `workspaceRoot` is overridden in desktop mode. `ORBLOOP_DESKTOP_WORKSPACE_CWD` is internal/desktop-only; the CLI keeps `security.workspaceRoot` precedence.
 - **Switch workspace** (Electron only, `切换` next to the path): the renderer can only ask the main process to open `dialog.showOpenDialog({ properties: ["openDirectory"] })` — it never passes a path. The picked directory restarts the engine (`bridge.stop()` → new spawn cwd) and forces a **new session**. Sessions are scoped by `meta.workDir`: other-workspace sessions are hidden from the list and `continue` / `switchSession` refuses them (`resume <id>` still opens history in a new session). Refused: filesystem roots (`C:\`), the home directory itself, system directories (shared `bin/workspace-choice.js` rules used by both startup validation and live `workspace_check`), an invalid/missing directory, and any switch while a query is running. A `switching` lock covers validation→stop→start and rejects concurrent query/new/switch/fork/delete calls (HTTP 409; the renderer restores the typed text) instead of silently killing them. Case/symlink/junction aliases of the current workspace are a no-op. On success the renderer clears the old file viewer/diff and pending file-refresh timers. Nothing is persisted — `security.workspaceRoot` is overridden only for this process by the desktop cwd flag. `workspace_set` was removed; callers restart the engine in the new cwd. `desktop:web` has no Electron shell, so it shows the path read-only with no switch button.
 - `--port 0` picks a random loopback port; the server binds `127.0.0.1` and prints a per-launch tokenized URL. The token is required for the page, SSE and all `/api/*` requests.
-- `desktop:web` / `npm run desktop` needs no Electron binary. `desktop:electron` uses the Electron devDependency; `desktop/launch-electron.mjs` removes a host `ELECTRON_RUN_AS_NODE` variable so the GUI actually opens. In CI, `ELECTRON_SKIP_BINARY_DOWNLOAD=1` is used because only the Node-side bridge tests run there.
+- `desktop:web` / `npm run desktop` needs no Electron binary. `desktop:electron` uses the Electron devDependency and is **repository-only** (npm-installed users do not get the script or the binary); `desktop/launch-electron.mjs` removes a host `ELECTRON_RUN_AS_NODE` variable so the GUI actually opens. In CI, `ELECTRON_SKIP_BINARY_DOWNLOAD=1` is used because only the Node-side bridge tests run there.
+- **没有可分发安装包**：Electron 只在仓库内以 `devDependencies` 运行（`npm run desktop:electron`），不随 npm 包安装，也不提供打包/签名/自动更新/系统级安装包或云同步。npm 安装用户的可视化入口是包内 web 桌面（`node <包安装目录>/desktop/server.mjs --open`），其余场景用 CLI（`orbloop`）。
 - Closing the Electron window hides it to the tray; the engine keeps running so a background query can finish and notify. Tray → **退出** or process exit actually stops the child. In browser mode, keep the browser page open (notifications also require the page to be open and notification permission).
 
 ## What is in the MVP

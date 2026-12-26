@@ -26,6 +26,35 @@ All notable changes to Orbloop Agent. Dates are local (Asia/Shanghai).
 
 > **v1.25.6 — npm publish fix (first public npm release)**: `package.json` declares `bin` as `bin/orbloop.js`; npm 11 rejects the `./`-prefixed form and silently **removes** the entry at publish time, so the 1.25.5 tarball shipped without a `bin` field and installed no `orbloop` command. Also resolves the hoisted `tsx` dependency instead of assuming a nested `node_modules`. No product features or protocol changes.
 
+> **v1.25.7 — banner 版本号 + stdin EOF 退出修复**: the startup banner printed a hardcoded `v1.0` regardless of the installed version, and a REPL whose stdin hit EOF (`echo "" | orbloop`) printed the banner and then hung until Ctrl+C. The banner now reads `src/version.ts` (the only runtime version constant besides `package.json`), and readline's EOF `close` event drives the same graceful shutdown as `/exit` — after the running turn finishes, never mid-tool. No new tools/features; the desktop engine child's JSONL stdin semantics are untouched.
+
+## [1.25.7] — 2026-12-26
+
+### 修复 / Fixes
+
+- **banner 版本号写死 `v1.0`**: `src/repl.ts` 的启动 banner 硬编码了 `v1.0 — The Agent OS`，`npx orbloop@1.25.6` 打印的版本与实际版本不符。现在 banner 打印 `src/version.ts` 的 `VERSION`（与 `/debug` 面板、MCP `clientInfo` 同源）。全仓确认版本常量只有两处：`src/version.ts`（运行时唯一来源）与 `package.json`/`package-lock.json`（npm 元数据），没有第三个来源；README 里的 banner 示例与 Current/Previous release 段落已同步。
+- **stdin EOF 后不退出（`echo "" | orbloop` 挂住）**: 根因**不是** readline 没发事件 —— EOF 时 readline 正常触发 `close`（本地探针在 `terminal: true` / `false` 两种配置下、以及「stdin 先 EOF、readline 后才创建」的时序下都验证过）。问题是 `runRepl()` 只注册了 `line` 与 `SIGINT`，**没有 `close` 处理**，EOF 之后进程继续被 `bootstrap()` 里的非 unref 定时器撑住（`memoryStorage.consolidate` 每 600s、blackboard heartbeat 每 30s），只能 Ctrl+C。
+- 新增 `src/cli/stdin-eof.ts` 的 EOF guard，接到 `rl.on("close")`：
+  - 空闲时 EOF → 立刻走与 `/exit` 相同的退出路径（`saveSessionAndExit`：保存 transcript / `session-state.json`，打印同样的 `Saved · orbloop continue <id>`，退出码 **0**）；
+  - 有回合在跑（含排队中的回合）时 EOF → 不打断，等回合结束再退；
+  - `close` 幂等（重复 EOF 不会二次退出），EOF 之后不再打印提示符（管道输出不再多一行 `You >`）。
+
+### 行为变化 / 升级注意
+
+- 管道/脚本用法可以自然结束：`echo "" | orbloop`、`orbloop < input.txt` 在输入耗尽后自行退出（退出码 0），不再需要 Ctrl+C / kill。
+- 交互式 Ctrl+D 走同一条 `close` 路径（现在同样会保存并退出，而不是挂住）；Ctrl+C 的「先中止工具/LLM、无回合时保存退出」语义不变。
+- EOF 触发的收尾与 `/exit` 等价，因此若开启 `recipes.sessionAutoLearn` 且会话里有对话历史，退出前仍会做一次会话总结（与 `/exit` 一致）。
+- **未改动**：桌面端 engine 子进程（`src/engine.ts` 的 JSONL stdin/EOF 语义）与 600+ 现有输入相关用例。
+
+### 验证 / Verification
+
+- 新增 `tests2/repl-eof.test.ts`（5 条）：EOF guard 空闲退出 / 在飞回合等待、`src/version.ts` 与 `package.json` 版本一致、真实 REPL 管道 EOF（退出码 0 + banner 打印真实版本）、交互式提示符处 EOF（退出码 0 且 `session-state.json` 落盘）。
+- 本地门禁：`npm run typecheck` 绿；`npm test` legacy **15/15** + `tests2` **605 / 605 pass / 0 skip / 0 fail**；`npm run test:desktop` **10 / 10**。
+- tarball 实测（`npm pack` → 临时目录 `npm i orbloop-1.25.7.tgz`）：
+  - 无 key：banner 打印 `Orbloop v1.25.7 — The Agent OS`，退出码 **1**（与既有约定一致）。
+  - `echo "" | orbloop`（哨兵 key 通过启动检查）：**4.3s** 打印 `Saved · orbloop continue <id>` 后退出，退出码 **0**（`npx orbloop` 路径含 npx 与 5s 更新检查约 **13.4s**；修复前该命令 20s 仍挂住）。
+  - 单条管道输入 + 本地 OpenAI 兼容 stub provider：打印答复后退出码 **0**（**4.5s**，含会话总结的第二次调用）；`/help` 后 EOF 同样退出码 0。本机环境没有真实 `DEEPSEEK_API_KEY`，因此「有 key」的管道实测用本地 stub，真实 key 的运行留给维护者。
+
 ## [1.25.6] — 2026-12-26
 
 ### 修复 / Fixes

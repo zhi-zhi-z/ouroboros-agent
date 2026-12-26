@@ -30,6 +30,7 @@ import { ProjectIndexer } from "./project/indexer.js";
 import { CheckpointManager } from "./session/checkpoint.js";
 import { SlashParser } from "./cli/slash-parser.js";
 import { SkillInstaller } from "./cli/skill-installer.js";
+import { createEofExitGuard } from "./cli/stdin-eof.js";
 import { WorkflowEngine } from "./orchestration/workflow-engine.js";
 import { SubtaskRegistry } from "./orchestration/subtasks.js";
 import { buildSessionTranscript, learnFromSession, SESSION_SUMMARY_SYSTEM } from "./recipes/session-learn.js";
@@ -516,6 +517,11 @@ function status(state:string):void{
 
 // ---- Ephemeral conversation memory (session-level, survives across queries) ----
 
+// ---- stdin EOF (Ctrl+D / piped input exhausted) → graceful exit ----
+// Quits through the same path as /exit once no turn is running; see
+// src/cli/stdin-eof.ts. Wired to readline's "close" event in runRepl().
+const eofGuard = createEofExitGuard(() => saveSessionAndExit());
+
 // ---- Query Mutex: serialize queryLoop calls from REPL and WeChat ----
  // true while any query (REPL or WeChat) is running or queued
 function enqueueQuery(input: string, source: "user" | "autonomous" = "user"): Promise<string> {
@@ -523,7 +529,8 @@ function enqueueQuery(input: string, source: "user" | "autonomous" = "user"): Pr
   let resolve: (v: string) => void;
   const next = new Promise<string>(r => { resolve = r; });
   runtimeState._queryQueue = next;
-  prev.then(() => { runtimeState.mainQueryActive = true; return queryLoop(input, { source }).finally(() => { runtimeState.mainQueryActive = false; }).then(resolve!, resolve!); });
+  eofGuard.beginTurn();
+  prev.then(() => { runtimeState.mainQueryActive = true; return queryLoop(input, { source }).finally(() => { runtimeState.mainQueryActive = false; eofGuard.endTurn(); }).then(resolve!, resolve!); });
   return next;
 }
 
@@ -1115,7 +1122,7 @@ export async function bootstrap(): Promise<EngineHandle> {
     const D = "\x1b[2m";
     for (let i = 0; i < lines.length; i++) ln(" " + colors[i % colors.length] + lines[i] + "\x1b[0m");
     ln(`${D}  ═══════════════════════════════════════════════════════════════  \x1b[0m`);
-    ln(`\x1b[35;1m  Orbloop\x1b[0m ${D}v1.0 — The Agent OS\x1b[0m\n`);
+    ln(`\x1b[35;1m  Orbloop\x1b[0m ${D}v${VERSION} — The Agent OS\x1b[0m\n`);
   }
 
   runtimeState.services.config=loadConfig();
@@ -1709,13 +1716,20 @@ function runRepl(): void {
   });
   runtimeState.services._mainRl = rl;
   rl.setPrompt(`${A.bl}${A.B}◇${A.R} ${A.D}You${A.R} ${A.B}>${A.R} `);
-  rl.prompt();
+  // No prompt once stdin is gone — otherwise piped runs print a trailing "You >"
+  // after the last answer.
+  const prompt = () => { if (!eofGuard.eofSeen()) rl.prompt(); };
+  prompt();
+  // EOF (Ctrl+D in a TTY, or the pipe ending) surfaces as readline "close", not
+  // as an input line. Without this the process lived on bootstrap's timers
+  // (memory consolidation / heartbeat) and had to be killed by hand.
+  rl.on("close", () => { eofGuard.onEof(); });
   rl.on("line",async(line:string)=>{
 
     if(runtimeState.isExiting)return; // session-end summary in progress → ignore further input
     const input=line.trim();
-    if(!input){rl.prompt();return;}
-    if(input.startsWith("/")){runtimeState.services.promptHistory.add(input, runtimeState.sessionId);const h=await slash(input);status("idle");rl.prompt();if(h)return;}
+    if(!input){prompt();return;}
+    if(input.startsWith("/")){runtimeState.services.promptHistory.add(input, runtimeState.sessionId);const h=await slash(input);status("idle");prompt();if(h)return;}
     runtimeState.services.promptHistory.add(input, runtimeState.sessionId);
     // Auto-title: first user input becomes session title
     if (runtimeState.userInputs.length === 0) {
@@ -1782,7 +1796,7 @@ function runRepl(): void {
     // Keep a durable record of what we just did — others answer "对方刚才干了什么" from this.
     runtimeState.services.blackboard?.sync({ state: "idle", currentTask: "", lastTask: input.slice(0, 120), lastResult: String(loopResult ?? "").slice(0, 300) });
     syncSubtasks();
-    status("idle");rl.prompt();
+    status("idle");prompt();
   });
   rl.on("SIGINT", ()=>{
     // Session-end summary in progress → second Ctrl+C exits immediately
