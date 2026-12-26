@@ -1115,7 +1115,7 @@ export async function bootstrap(): Promise<EngineHandle> {
     const D = "\x1b[2m";
     for (let i = 0; i < lines.length; i++) ln(" " + colors[i % colors.length] + lines[i] + "\x1b[0m");
     ln(`${D}  ═══════════════════════════════════════════════════════════════  \x1b[0m`);
-    ln(`\x1b[35;1m  Orbloop\x1b[0m ${D}v1.0 — The Agent OS\x1b[0m\n`);
+    ln(`\x1b[35;1m  Orbloop\x1b[0m ${D}v${VERSION} — The Agent OS\x1b[0m\n`);
   }
 
   runtimeState.services.config=loadConfig();
