@@ -1062,7 +1062,7 @@ const keepAliveTimers: Array<ReturnType<typeof setInterval>> = [];
 function drainAndExit(): void {
   for (const t of keepAliveTimers) { try { clearInterval(t); } catch  (e){ reportError("repl", e); } }
   keepAliveTimers.length = 0;
-  try { (runtimeState.services._mainRl as any)?.close?.(); } catch  (e){ reportError("repl", e); }
+  try { runtimeState.services._mainRl?.close(); } catch  (e){ reportError("repl", e); }
   process.exitCode = 0;
 }
 
