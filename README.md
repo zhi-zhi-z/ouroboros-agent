@@ -39,8 +39,26 @@ CLI-native AI agent with full terminal integration. Built with TypeScript, runs 
 
 ## Privacy & data flow
 
+先分清两份清单：**什么只留在本机**，**什么按设计一定会出去**。每一行都能在代码里对上，不是营销话术。
+
+| 数据 / 行为 | 落在哪里 | 出网？ | 代码依据 |
+|---|---|---|---|
+| agent 进程、工具执行（read/grep/edit/bash…） | 本机同一个 Node 进程内 | 否 | 工具由本地 [`ToolExecutor`](src/tools/executor.ts#L13) 执行，没有中转服务 |
+| 会话 / transcript / 记忆 / 运行状态 | `~/.orbloop`（`ORBLOOP_DATA_HOME` 可改） | 否 | [data-home.ts](src/data-home.ts) |
+| 项目索引缓存 | `<项目>/.orbloop/index/project.json` | 否 | [indexer.ts](src/project/indexer.ts#L42) |
+| 账号 / 登录态 / 设备标识 | 不存在 | — | 没有登录流程，也不生成设备 ID |
+| **模型推理：prompt + 历史 + 工具输出** | 你自己配置的 provider | **是（设计必需）** | [openai-provider.ts](src/llm/openai-provider.ts#L39-L45) |
+| provider 余额查询 | `{baseUrl}/user/balance` | 是，仅当客户端发 `balance` 命令 | [balance.ts](src/project/balance.ts#L31) |
+| 版本更新检查 | `api.github.com/.../releases/latest` | 是，非 engine 模式启动时 1 次 GET | [repl.ts](src/repl.ts#L1638-L1643) |
+| 微信通道 | `qyapi.weixin.qq.com` | 默认**否**，显式启用后是 | [api-client.ts](src/wechat/api-client.ts#L5) |
+| `websearch` / `webfetch` | DuckDuckGo / Bing / Google / 目标 URL | 仅模型调用该工具时 | [builtin-tools.ts](src/tools/builtin-tools.ts#L831) |
+
+**必然出网的那一条路，没有本地替代**：CLI 找不到 API key 会直接以退出码 1 结束。请求发往**你自己配置**的 OpenAI 兼容端点（DeepSeek / OpenAI / Moonshot / 硅基流动 / 智谱 / 百炼等，见 `.env.example` 与 `.orbloop/config.yaml` 的 `providers`），请求体里是 prompt、system prompt、对话历史和**工具执行结果**（读到的文件内容、命令输出）—— 模型看不到这些就无法完成任务。没有 Orbloop 账号体系，也没有 Orbloop 自己的中转服务器：请求从你的机器直接到 provider。
+
+**更新检查带什么**：该请求不带 token、不带设备 ID、不带自定义 header，只有 Node 默认的 `user-agent: node` 和标准 HTTP 头；GitHub 能看到你的 IP，与任何 HTTP 请求相同。engine 模式（桌面的 engine 子进程）完全跳过这一步。
+
 - **本地优先**：会话、transcript、记忆与运行状态默认在 `~/.orbloop`（或 `ORBLOOP_DATA_HOME`；项目级 `.orbloop` 存放配置/技能），不会因为启动而上传到项目维护者。`.env`、`sessions/` 与编辑器元数据不入库；测试使用临时 home 和脚本化 provider。
-- **没有第三方分析/遥测 SDK**：`/metrics` 与 `/api/metrics` 是本地进程/本地 dataHome 的聚合；CLI 启动时会在非 engine 模式下检查 GitHub Releases 是否有新版本（失败只是静默）。
+- **没有第三方分析/遥测 SDK**：生产依赖只有 `figlet`、`js-yaml`、`openai`、`tsx`，`package-lock.json` 的 171 个依赖条目里 posthog / sentry / segment / amplitude / datadog / opentelemetry 全部 0 命中，`src/` 也没有对应上报代码；`/metrics` 与 `/api/metrics` 是本地进程/本地 dataHome 的聚合；CLI 启动时会在非 engine 模式下检查 GitHub Releases 是否有新版本（失败只是静默）。
 - **网络外发取决于你启用的能力**：你配置的模型 provider（prompt、工具结果与上下文）、`websearch`/`webfetch`、技能安装/更新（GitHub / raw）、外部 MCP server、WeChat/Cloudflare tunnel（仅在配置后）以及可选通知脚本。不要把这些路径指向你不信任的服务。
 - **桌面边界**：桌面 server 只绑定 `127.0.0.1` 并要求每次启动的随机 token；Electron 无远程内容、无 Node integration。页面内容只来自本地 engine 子进程。
 - **不要在公开 Issue/PR 中粘贴** API key、`.env`、真实 transcript、会话目录或含个人路径的截图；提交前用 `git diff --cached` 自查。完整报告范围见 [SECURITY.md](SECURITY.md)。
