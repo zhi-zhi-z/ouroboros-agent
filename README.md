@@ -52,13 +52,13 @@ CLI-native AI agent with full terminal integration. Built with TypeScript, runs 
 **从这里开始：** [安全边界（先读）](#安全边界先读--security-boundary--read-first) · [隐私与数据流](#privacy--data-flow) · [非生产推荐清单](#非生产推荐--experimental-not-production-recommended) · [Quick Start](#quick-start) · [内置工具](#built-in-tools) · [权限模式](#permission-modes--local-config-ui) · [Testing / 维护者](#testing-ci--observability) · [参与贡献](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ```
-    ____  _____  ____  _      ____   ____  _____
-   / __ \|  __ \|  _ \| |    / __ \ / __ \|  __ \
+    ____  _____  ____  _      ____   ____  _____  
+   / __ \|  __ \|  _ \| |    / __ \ / __ \|  __ \ 
   | |  | | |__) | |_) | |   | |  | | |  | | |__) |
-  | |  | |  _  /|  _ <| |   | |  | | |  | |  ___/
-  | |__| | | \ \| |_) | |___| |__| | |__| | |
-   \____/|_|  \_\____/|______\____/ \____/|_|
-  ═══════════════════════════════════════════════════════════════
+  | |  | |  _  /|  _ <| |   | |  | | |  | |  ___/ 
+  | |__| | | \ \| |_) | |___| |__| | |__| | |     
+   \____/|_|  \_\____/|______\____/ \____/|_|     
+  ═══════════════════════════════════════════════════════════════  
   Orbloop v1.25.7 — The Agent OS
 ```
 
