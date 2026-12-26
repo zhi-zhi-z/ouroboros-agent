@@ -12,6 +12,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +60,7 @@ function collect(child: ChildProcess): { out: () => string; err: () => string } 
   return { out: () => out, err: () => err };
 }
 
-function waitForExit(child: ChildProcess, timeoutMs: number): Promise<{ code: number | null; elapsed: number }> {
+function waitForExit(child: ChildProcess, timeoutMs: number): Promise<{ code: number | null; signal: NodeJS.Signals | null; elapsed: number }> {
   const started = Date.now();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -67,8 +68,30 @@ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<{ code: nu
       reject(new Error(`REPL 未在 ${timeoutMs}ms 内退出（stdin EOF 后挂住）`));
     }, timeoutMs);
     child.on("error", (e) => { clearTimeout(timer); reject(e); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code, elapsed: Date.now() - started }); });
+    child.on("close", (code, signal) => { clearTimeout(timer); resolve({ code, signal, elapsed: Date.now() - started }); });
   });
+}
+
+/**
+ * 退出必须「干净」：code 0、不是被信号杀死、stderr 里没有 libuv 断言。
+ *
+ * 为什么单独抽出来：Windows 上 `process.exit()` 撞上进行中的 stdin 异步读时，
+ * 进程会 abort（`Assertion failed: !(handle->flags & UV_HANDLE_CLOSING),
+ * src\win\async.c:76`，退出码 0xC0000409 / 3221226505）。这是**收尾竞态**，
+ * 只在特定时序下出现 —— 早先"全量 606 绿"时它其实单个跑就是红的。所以这里
+ * 同时钉 code / signal / stderr 三件事，任何一个不对都失败。
+ */
+function assertCleanExit(
+  r: { code: number | null; signal: NodeJS.Signals | null },
+  io: { out: () => string; err: () => string },
+): void {
+  assert.equal(r.signal, null, `退出不得依赖信号（signal=${r.signal}）\nSTDOUT:\n${io.out()}\nSTDERR:\n${io.err()}`);
+  assert.equal(r.code, 0, `退出码应为 0（实际 ${r.code}）\nSTDOUT:\n${io.out()}\nSTDERR:\n${io.err()}`);
+  assert.doesNotMatch(
+    io.err(),
+    /Assertion failed/,
+    `退出时不得有 libuv 断言（进程 abort 会给出 0xC0000409）\nSTDERR:\n${io.err()}`,
+  );
 }
 
 async function waitForText(get: () => string, needle: RegExp, timeoutMs: number): Promise<void> {
@@ -120,13 +143,13 @@ test("管道输入 EOF：REPL 以退出码 0 结束，且 banner 显示真实版
   try {
     // echo "" | orbloop：stdin 立刻 EOF。
     child.stdin?.end();
-    const { code, elapsed } = await waitForExit(child, EOF_EXIT_BUDGET_MS);
+    const { code, signal, elapsed } = await waitForExit(child, EOF_EXIT_BUDGET_MS);
     const out = io.out();
-    assert.equal(code, 0, `EOF 后退出码应为 0\nSTDOUT:\n${out}\nSTDERR:\n${io.err()}`);
+    assertCleanExit({ code, signal }, io);
     assert.ok(elapsed < EOF_EXIT_BUDGET_MS, `退出耗时 ${elapsed}ms 超出预算`);
     assert.match(
       out,
-      new RegExp(`Orbloop\\s+v${VERSION.replace(/\./g, "\\.")}\\s+—\\s+The Agent OS`),
+      new RegExp(`Orbloop\\s+v${VERSION.replace(/\./g, "\\.")}\\s+—\\s+a local-first coding agent for your terminal`),
       `banner 必须打印 src/version.ts 的版本，实际输出：\n${out.slice(0, 800)}`,
     );
     assert.doesNotMatch(out + io.err(), /Fatal/, "不得以未捕获异常退出");
@@ -147,8 +170,8 @@ test("交互式场景 EOF（提示符处 stdin 关闭）：正常收尾并落盘
     // 再关闭 stdin —— 这正是 Ctrl+D 触发的 "close" 事件路径。
     await waitForText(io.out, /You\s*>/, EOF_EXIT_BUDGET_MS);
     child.stdin?.end();
-    const { code } = await waitForExit(child, EOF_EXIT_BUDGET_MS);
-    assert.equal(code, 0, `提示符处 EOF 后退出码应为 0\nSTDOUT:\n${io.out()}\nSTDERR:\n${io.err()}`);
+    const { code, signal } = await waitForExit(child, EOF_EXIT_BUDGET_MS);
+    assertCleanExit({ code, signal }, io);
     // /exit 的收尾路径会保存会话状态；空闲 EOF 必须走同一条路。
     const sessionsDir = join(dataHome, "sessions");
     const saved = existsSync(sessionsDir)
@@ -158,5 +181,41 @@ test("交互式场景 EOF（提示符处 stdin 关闭）：正常收尾并落盘
   } finally {
     await stopChild(child);
     cleanupTempDir(root, "repl-eof-interactive");
+  }
+});
+
+// -----------------------------------------------------------------------------
+// 真实安装形态：`orbloop` 命令走 bin shim → tsx CLI → node src/repl.ts。
+// 只测 `node --import tsx/loader src/repl.ts` 会漏掉这一层；早先的崩溃（libuv
+// abort）就在这条链上被漏掉了 —— 上面两个用例当时并不稳定复现。
+// -----------------------------------------------------------------------------
+test("真实 bin 形态：`echo \"\" | orbloop` 退出码 0，且无 libuv 断言", { timeout: 180_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "orbloop-eof-bin-"));
+  const dataHome = join(root, "data");
+  const workspace = join(root, "ws");
+  mkdirSync(join(workspace, ".orbloop"), { recursive: true });
+  writeFileSync(
+    join(workspace, ".orbloop", "config.yaml"),
+    "version: 1\nrecipes:\n  autoLearn: false\n  sessionAutoLearn: false\n",
+    "utf-8",
+  );
+  const child = spawn(process.execPath, [join(REPO_ROOT, "bin", "orbloop.js")], {
+    cwd: workspace,
+    env: isolatedProcessEnv({
+      ORBLOOP_DATA_HOME: dataHome,
+      DEEPSEEK_API_KEY: "sk-test-stdin-eof-not-a-real-key",
+      NO_COLOR: "1",
+    }),
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const io = collect(child);
+  try {
+    child.stdin?.end();
+    const { code, signal } = await waitForExit(child, EOF_EXIT_BUDGET_MS);
+    assertCleanExit({ code, signal }, io);
+    assert.match(io.out(), /Saved · orbloop continue/, `bin 形态 EOF 也必须走 /exit 收尾\nSTDOUT:\n${io.out()}`);
+  } finally {
+    await stopChild(child);
+    cleanupTempDir(root, "repl-eof-bin");
   }
 });

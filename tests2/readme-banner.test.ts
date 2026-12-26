@@ -16,11 +16,15 @@ import { join } from "node:path";
 import { spawnTsx, REPO_ROOT } from "./helpers/tsx-spawn.js";
 import { isolatedProcessEnv } from "./helpers/isolated-env.js";
 import { cleanupTempDir, stopChild } from "./helpers/test-cleanup.js";
+import { VERSION } from "../src/version.js";
 
 const README_PATH = join(REPO_ROOT, "README.md");
 const BANNER_START = "____"; // figlet 第一行
 const BANNER_END = "Orbloop v"; // 版本行
 const EXPECTED_HEIGHT = 8; // 6 行形变字 + 分隔线 + 版本行
+/** 版本行基准：标语是产品定位的一部分，改动必须同时改 README 与运行时。 */
+const TAGLINE = "a local-first coding agent for your terminal";
+const VERSION_LINE = `  Orbloop v${VERSION} — ${TAGLINE}`;
 
 const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, "");
 
@@ -86,6 +90,8 @@ test("README banner 与运行时输出逐字节相等（不 trim、不折叠空�
 
   assert.equal(readme.length, EXPECTED_HEIGHT, `README banner 应为 ${EXPECTED_HEIGHT} 行，实际 ${readme.length} 行`);
   assert.equal(runtime.length, EXPECTED_HEIGHT, `运行时 banner 应为 ${EXPECTED_HEIGHT} 行，实际 ${runtime.length} 行`);
+  // 版本行同时钉住版本号与标语（标语改动必须两边一起改），再做逐字节比较。
+  assert.equal(runtime[EXPECTED_HEIGHT - 1], VERSION_LINE, `运行时版本行应为 ${JSON.stringify(VERSION_LINE)}`);
 
   const diffs: string[] = [];
   for (let i = 0; i < EXPECTED_HEIGHT; i++) {
