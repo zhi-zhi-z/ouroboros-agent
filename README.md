@@ -59,7 +59,7 @@ CLI-native AI agent with full terminal integration. Built with TypeScript, runs 
   | |__| | | \ \| |_) | |___| |__| | |__| | |     
    \____/|_|  \_\____/|______\____/ \____/|_|     
   ═══════════════════════════════════════════════════════════════  
-  Orbloop v1.25.7 — The Agent OS
+  Orbloop v1.25.7 — a local-first coding agent for your terminal
 ```
 
 ---
