@@ -52,12 +52,12 @@ CLI-native AI agent with full terminal integration. Built with TypeScript, runs 
 **从这里开始：** [安全边界（先读）](#安全边界先读--security-boundary--read-first) · [隐私与数据流](#privacy--data-flow) · [非生产推荐清单](#非生产推荐--experimental-not-production-recommended) · [Quick Start](#quick-start) · [内置工具](#built-in-tools) · [权限模式](#permission-modes--local-config-ui) · [Testing / 维护者](#testing-ci--observability) · [参与贡献](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
 ```
-   ____  _____  ____  _      ____   ____  _____
-  / __ \|  __ \|  _ \| |    / __ \ / __ \|  __ \
- | |  | | |__) | |_) | |   | |  | | |  | | |__) |
- | |  | |  _  /|  _ <| |   | |  | | |  | |  ___/
- | |__| | | \ \| |_) | |___| |__| | |__| | |
-  \____/|_|  \_\____/|______\____/ \____/|_|
+    ____  _____  ____  _      ____   ____  _____
+   / __ \|  __ \|  _ \| |    / __ \ / __ \|  __ \
+  | |  | | |__) | |_) | |   | |  | | |  | | |__) |
+  | |  | |  _  /|  _ <| |   | |  | | |  | |  ___/
+  | |__| | | \ \| |_) | |___| |__| | |__| | |
+   \____/|_|  \_\____/|______\____/ \____/|_|
   ═══════════════════════════════════════════════════════════════
   Orbloop v1.25.7 — The Agent OS
 ```
@@ -65,6 +65,24 @@ CLI-native AI agent with full terminal integration. Built with TypeScript, runs 
 ---
 
 ## Quick Start
+
+### 普通用户（从 npm 安装）
+
+```bash
+# 全局安装（已发布在 npm registry，需要 Node.js >= 22）
+npm i -g orbloop
+orbloop                      # 在你的项目目录里运行（banner 会显示实际版本）
+
+# 或一次性运行，不全局安装
+npx orbloop
+
+# 升级到最新版
+npm i -g orbloop@latest
+```
+
+首次启动前配置 provider：`export DEEPSEEK_API_KEY=sk-...`（PowerShell：`$env:DEEPSEEK_API_KEY="sk-..."`），或在项目根目录建 `.env`。只要 OpenAI 兼容的接口即可（DeepSeek / OpenAI / 硅基流动 / Moonshot 等，见 `.env.example` 与 `.orbloop/config.yaml` 的 `providers`）。
+
+### 参与开发（源码运行）
 
 ```bash
 # 1. 克隆仓库
@@ -77,21 +95,21 @@ npm install
 
 # 3. 配置 API Key
 cp .env.example .env
-# 编辑 .env，填入你的 API Key（支持 DeepSeek / OpenAI / 硅基流动 等）
+# 编辑 .env，填入你的 API Key
 
-# 4. 启动
+# 4. 启动（tsx 已是包内依赖）
 npx tsx src/repl.ts
 
-# 5. (可选) 全局安装
+# 5. (可选) 把本仓库链接成全局命令
 npm link
 orbloop
 ```
 
-**前置条件：** Node.js >= 22.0.0
+**前置条件：** Node.js >= 22.0.0（TypeScript / tsx 由依赖提供，无需单独安装）。
 
 ---
 
-## Desktop MVP (v1.25.0)
+## Desktop MVP
 
 ```bash
 npm run desktop                  # 本地 web 桌面（打开默认浏览器，127.0.0.1 + 每次启动随机 token）
@@ -100,7 +118,7 @@ npm run test:desktop             # 真实 engine 子进程的 bridge/server 集�
 npm run desktop:electron -- --workspace "D:/path/to/project"
 ```
 
-> **`desktop:electron` 的边界**：Electron 在 `devDependencies` 里，**不随 npm 包安装**（不给每次安装加 ~100MB+）。它是**本地源码运行**的能力 —— 需在仓库内 `npm install` 后 `npm run desktop:electron`；npm 包（发布后）不含 Electron 二进制，启动脚本会打印这条提示。可改用 CLI（`orbloop`），或用 Node 侧 web 模式直接运行包内 server：`node <包安装目录>/desktop/server.mjs --open`（`desktop:web` 只是仓库内的 npm script，全局安装后不能直接 `npm run desktop:web`）。当前仓库以源码/本地 `npm link` 运行为主；`npm i -g orbloop` 需以 npm registry 上实际可下载的包为准。
+> **`desktop:electron` 的边界**：Electron 在 `devDependencies` 里，**不随 npm 包安装**（不给每次安装加 ~100MB+）。它是**仓库内源码运行**的能力 —— 需 `npm install` 后 `npm run desktop:electron`；`npm i -g orbloop` 安装的用户没有这个 npm script，包里也不含 Electron 二进制。`orbloop` 已公开发布在 npm registry（自 1.25.6 起），正式安装方式就是 `npm i -g orbloop` / `npx orbloop`；源码 clone + `npm link` 只用于参与开发。npm 安装用户的可视化入口是包内 web 桌面：`node <包安装目录>/desktop/server.mjs --open`（`desktop:web` / `npm run desktop` 只是仓库内脚本，全局安装后不能直接 `npm run desktop:web`）；否则用 CLI（`orbloop`）。
 
 七项最小能力：**聊天流**（streaming text + 工具卡片/结果 + 取消）、**看得清的权限确认**（风险/目标/谨慎原因/预览/倒计时 + Deny 默认 + Allow once；Esc=拒绝）、**改动可审阅**（改动文件列表 + 会话基线 diff / git diff / 预览）、**会话管理**（列表/新建/切换；`continue` + pinned `ORBLOOP_SESSION_ID`，运行中拒绝切换；分叉当前会话并自动切入，原会话保留；删除非当前会话，带确认与 active/live-owner 守卫）、**工作区选择与切换**（`--workspace`/`ORBLOOP_DESKTOP_WORKSPACE` 启动校验；Electron 原生目录对话框切换后重启 engine 并强制新会话；拒绝文件系统根/家目录/系统目录/运行中切换；大小写/符号链接别名 no-op）、**状态栏**（模型/token/上下文占用/费用/权限模式/忙碌状态）、**不在键盘前的通知**（Electron 未聚焦/最小化时完成、权限、提问通知；不自动批准）。Windows/Linux CI 都跑 bridge/server 测试；Electron GUI 不进入 CI。
 
@@ -554,9 +572,9 @@ ORBLOOP_SOAK_REPORT=soak-report.json ORBLOOP_SOAK_GROUP_REPORT=soak-groups-repor
 
 ## Requirements
 
-- Node.js 22+
-- TypeScript 5.7+
-- DeepSeek API key
+- **Node.js 22+** —— 运行 `orbloop` 只需要这一项；`tsx` 是包的运行时依赖，不需要单独安装，也不要求本机有 TypeScript。
+- **一个 OpenAI 兼容的 provider + API key**（DeepSeek / OpenAI / 硅基流动 / Moonshot 等）。默认读 `DEEPSEEK_API_KEY`；也可以写进 `.env`、环境变量，或在 `.orbloop/config.yaml` 的 `providers` 里配置任意兼容端点。
+- TypeScript 5.7+ 只在**参与源码开发**时需要（仓库内 `npm run typecheck` / `npm run build`）。
 
 ---
 
