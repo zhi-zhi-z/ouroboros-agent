@@ -302,7 +302,7 @@ npx tsx tests2/smoke-multi.ts
 
 ## 当前状态与已知跳过
 
-- `tests2`：**605 / 605 pass / 0 skip / 0 fail**（2026-12-26；v1.25.7，新增 `repl-eof.test.ts` 5 条：stdin EOF 优雅退出 + 版本一致性回归）。
+- `tests2`：**606 / 606 pass / 0 skip / 0 fail**（2026-12-27；v1.25.8，v1.25.7 新增 `repl-eof.test.ts` 5 条 + `readme-banner.test.ts` 1 条逐字节 banner 守护）。
 - `desktop/tests`：**10 / 10 pass**（8 条真实 engine 子进程 + 2 条静态检查；不进入 `tests2`/c8 计数；CI Windows+Linux 跑 `npm run test:desktop`，Electron GUI 不跑）。
 - `tests`：**15 / 15 pass**（删除 `tests/assembler.test.ts` 后）。
 - `test:soak`：默认 120 轮 + 20 个 3 成员 group cycles（=60 turns）通过；实测 loop 20/60/120/500 轮、group 5/20 cycles（CI 60+20 cycles、nightly 500+50 cycles）；120 轮含 transcript 822 行/318KB 且 resume 480 msgs；500 轮下 history 26k chars、heap +10.9MB、audit 300/300。

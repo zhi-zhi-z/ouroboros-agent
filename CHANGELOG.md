@@ -28,6 +28,25 @@ All notable changes to Orbloop Agent. Dates are local (Asia/Shanghai).
 
 > **v1.25.7 — banner 版本号 + stdin EOF 退出修复**: the startup banner printed a hardcoded `v1.0` regardless of the installed version, and a REPL whose stdin hit EOF (`echo "" | orbloop`) printed the banner and then hung until Ctrl+C. The banner now reads `src/version.ts` (the only runtime version constant besides `package.json`), and readline's EOF `close` event drives the same graceful shutdown as `/exit` — after the running turn finishes, never mid-tool. No new tools/features; the desktop engine child's JSONL stdin semantics are untouched.
 
+> **v1.25.8 — 标语 + 隐私说明**: the banner's positioning line no longer claims to be "an OS"; it now says what the tool is — `a local-first coding agent for your terminal`. The README's Privacy & data flow section opens with a code-backed table separating what stays on the machine from what must leave it (model inference to the user's own provider, the single GitHub release GET, WeChat only when enabled). No functional, protocol or behavioural change.
+
+## [1.25.8] — 2026-12-27
+
+### 变更 / Changed
+
+- **banner 标语**：版本行由 `Orbloop v<VERSION> — The Agent OS` 改为 `Orbloop v<VERSION> — a local-first coding agent for your terminal`（`src/repl.ts`）。figlet 美术字与 `═` 分隔线**不需要**跟着调宽：美术字仍是 6 行 × 50 列（含 1 列前导空格），分隔线仍是「2 空格 + 63 个 `═` + 2 空格」= 67 列，新版本行 64 列，仍在分隔线之内；行数不变（6 行美术字 + 分隔线 + 版本行 = 8 行）。
+- **README 隐私段开头新增对照表**：`## Privacy & data flow` 现在先给一份「什么只留本机 / 什么一定出网」的清单（agent 进程与工具执行、会话/索引缓存、无账号无设备 ID；模型推理到你自己配置的 provider、按需的余额查询、每次非 engine 启动一次 GitHub Releases GET、启用后的微信通道、模型调用时的 `websearch`/`webfetch`），每行都标了代码位置；另加两段说明：模型推理没有本地回退，以及更新检查**不带** token / 设备 ID / 自定义 header（只有 Node 默认 `user-agent: node` 与标准 HTTP 头）。
+- **遥测结论给出证据**：README 的遥测条目补上生产依赖清单（`figlet` / `js-yaml` / `openai` / `tsx`）与 `package-lock.json` 171 个依赖条目的检索结果（posthog / sentry / segment / amplitude / datadog / opentelemetry 均 0 命中）。
+- **历史条目保持原样**：1.25.7 及更早的 CHANGELOG 仍引用当时的 `The Agent OS` 文案 —— 它们记录的是当时 banner 实际打印的内容，不改写。
+
+### 验证 / Verification
+
+- `npm run typecheck` 绿。
+- `npm test`：legacy **15 / 15**；`tests2` **606 / 606 pass / 0 skip / 0 fail**。
+- `npm run test:desktop`：**10 / 10**。
+- `npm pack` → 临时目录 `npm i orbloop-1.25.8.tgz` 实测：banner 打印 `Orbloop v1.25.8 — a local-first coding agent for your terminal`；`echo "" | orbloop` 仍打印 `Saved · orbloop continue <id>` 后自动结束（不再挂住）。
+- `tests2/readme-banner.test.ts` 仍做逐字节相等比较，并额外把版本行钉成 `Orbloop v<VERSION> — <tagline>`（标语改动必须同时改 README 与运行时）。
+
 ## [1.25.7] — 2026-12-26
 
 ### 修复 / Fixes
